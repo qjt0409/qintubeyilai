@@ -28,6 +28,7 @@ BotGuard / SABR 的跟版。
 | 登录注入（接口侧） | ✅ | cookie 存取/状态/清除，值永不回显；登录后强制 mweb 已验证 |
 | PO token 铸造（无头 Chromium） | ✅ **常驻 minter 已接** | 子进程保活 Chromium+minter，登录变更/临过期/失败自动重建 |
 | PipePipe extractor 适配（resolve/mweb） | ✅ **已收进网关接口** | `POST /api/v1/resolve` 实测返回 26 条 SABR 格式；第二次 resolve 2.8s（minter 复用） |
+| 本地 JS 解码（sig/n） | ✅ **已接并实测** | Node 常驻跑 EJS solver，冷解码约 2s、热解码毫秒级，不走远程回退 |
 | SABR 下载驱动 | ✅ **已接并实测** | 音频 m4a + 480p mkv 均下载完成并 ffprobe 验证；post-live/断点续传未移植 |
 | Docker 完整适配镜像 | ⏳ 已备、未实机构建 | Dockerfile/compose 就绪，布局模拟验证过；等路由器上 `docker compose up --build` 实测 |
 | session refresh（cookie 轮换） | ⏳ 未接 | 接口预留 |
@@ -153,7 +154,7 @@ base.js 24h 落盘缓存、signatureTimestamp 提取；EJS solver
   （minter/解码器懒启动）。比 PipePipe 手机 App（共享系统 WebView，
   播放时约 150–300MB）大 2–3 倍，主要是独立 Chromium + Node +
   JVM。优化项：JVM 限堆、Chromium 单进程参数、minter 空闲退出。
-- 状态：⏳ 完整镜像待打包（当前 Dockerfile 只有接口层）。
+- 状态：⏳ Dockerfile/compose 已备（完整适配镜像），未实机构建验证。
 
 ### 路线 B：引擎进 App（Android 单机）
 

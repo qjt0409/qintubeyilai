@@ -59,7 +59,12 @@ public final class HttpApiServer {
             if (!path.startsWith("/api/v1/")) { send(ex, 404, Json.error("NOT_FOUND", path)); return; }
             if (!authorized(ex)) { send(ex, 401, Json.error("UNAUTHORIZED", "missing or wrong API key")); return; }
 
-            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            byte[] raw = ex.getRequestBody().readNBytes(1_000_001);
+            if (raw.length > 1_000_000) {
+                send(ex, 413, Json.error("BODY_TOO_LARGE", "request body over 1MB"));
+                return;
+            }
+            String body = new String(raw, StandardCharsets.UTF_8);
             String[] seg = path.split("/"); // ["", "api", "v1", ...]
 
             if (seg.length == 4 && seg[3].equals("capabilities") && method.equals("GET")) {
@@ -163,8 +168,11 @@ public final class HttpApiServer {
                     return;
                 }
                 ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
+                String fn = file.getFileName().toString();
+                String encoded = java.net.URLEncoder.encode(fn, StandardCharsets.UTF_8)
+                        .replace("+", "%20");
                 ex.getResponseHeaders().set("Content-Disposition",
-                        "attachment; filename=\"" + file.getFileName() + "\"");
+                        "attachment; filename*=UTF-8''" + encoded);
                 ex.sendResponseHeaders(200, Files.size(file));
                 try (OutputStream os = ex.getResponseBody()) { Files.copy(file, os); }
             } else {

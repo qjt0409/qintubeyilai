@@ -200,7 +200,7 @@
 
 #### DELETE /api/v1/downloads/{id}
 
-删除任务记录，响应 `{"deleted": true}`。不删已下载的文件。
+取消（若在跑）并删除任务记录，响应 `{"deleted": true}`。不删已下载的文件。
 
 #### GET /api/v1/downloads/{id}/file
 
@@ -211,6 +211,9 @@
 ### GET /api/v1/stream/{videoId}
 
 **预留**代理播放流，未实现，返回 `501 STREAM_NOT_IMPLEMENTED`。
+
+注意：任务记录只存在网关内存里，网关重启后任务列表清空（已下载
+文件还在下载目录）。调用方不要把 job id 当长期凭证。
 
 ## 错误码表
 

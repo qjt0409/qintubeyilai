@@ -51,7 +51,7 @@ services:
     container_name: sabr-gateway
     restart: unless-stopped
     ports:
-      - "18765:18765"          # 只在局域网用，不要做公网端口映射
+      - "${SABR_BIND:-127.0.0.1}:18765:18765"  # 默认只绑本机；局域网访问设 SABR_BIND=路由器IP
     environment:
       SABR_HOST: 0.0.0.0
       SABR_PORT: "18765"

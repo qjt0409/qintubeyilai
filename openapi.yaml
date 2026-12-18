@@ -59,7 +59,7 @@ paths:
                 url: { type: string }
                 client: { type: string, enum: [mweb, visionos, tv_samsung] }
       responses:
-        '200': { description: resolve result with formats[] }
+        '200': { description: 'resolve result with formats list' }
         '400': { description: INVALID_VIDEO }
         '501': { description: ENGINE_NOT_WIRED }
   /api/v1/downloads:
@@ -83,7 +83,7 @@ paths:
       responses: { '202': { description: created job } }
     get:
       summary: List download jobs, newest first
-      responses: { '200': { description: jobs[] } }
+      responses: { '200': { description: 'jobs list' } }
   /api/v1/downloads/{id}:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     get:
@@ -115,7 +115,7 @@ components:
       type: apiKey
       in: header
       name: X-Api-Key
-      description: Also accepts "Authorization: Bearer <key>". Only enforced when SABR_API_KEY is set.
+      description: 'Also accepts Authorization Bearer key. Only enforced when SABR_API_KEY is set.'
   schemas:
     Error:
       type: object
