@@ -63,8 +63,8 @@ token 有效期 12 小时，minter 可复用按 videoId 逐个铸 token。
 PipePipeExtractor（源码 javac 编译，JDK 25）以 mweb 客户端 +
 token 回调 resolve `dQw4w9WgXcQ`，拿到标题/时长/播放量和
 **22 条视频格式（2160p–144p）+ 4 条音频格式，全部
-`delivery=SABR`**。sig/n 解码暂走 extractor 内置的远程回退
-（api.pipepipe.dev），正式版需接本地解码器，见探针 README。
+`delivery=SABR`**。sig/n 解码当时暂走 extractor 内置的远程回退
+（api.pipepipe.dev），后已接本地解码器，见下方验证记录。
 
 ### 网关常驻 resolve 验证记录（2026-12-19）
 
@@ -87,6 +87,17 @@ SabrSegmentWriter / SabrRequestCoordinator / attestation 重试
 （普通 VOD 路径）；post-live 与断点续传 checkpoint 未移植，
 post-live 任务返回 `POST_LIVE_NOT_SUPPORTED`。合并用系统
 ffmpeg stream copy（`SABR_FFMPEG_BIN` 可指定路径）。
+
+### 本地 JS 解码验证记录（2026-12-19）
+
+`capabilities` 四项 wired 全为 true。本地解码器移植自
+PipePipeClient 的 WebViewJavaScriptDecoder：embed 页找 playerId、
+base.js 24h 落盘缓存、signatureTimestamp 提取；EJS solver
+（assets/ejs 原样 vendoring）在常驻 Node 子进程运行，不需要浏览器。
+实测 player d61253e6（signatureTimestamp 20805，base.js 约 3.2MB），
+冷解码 1969ms、热解码 8ms/1ms，resolve 26/32 条格式、音频下载
+完整跑通，全程未走 api.pipepipe.dev 远程回退（extractor 只在本地
+解码抛错时才回退，日志无此记录）。
 
 ## 架构
 
@@ -253,7 +264,7 @@ node token-probe.mjs
 
 1. ✅ 接口层 + 登录会话 + 任务生命周期
 2. ✅ 无头 Chromium 铸 PO token 验证（匿名）
-3. ✅ 常驻 Chromium minter 收进 `PoTokenProvider`；⏳ JS 解码共用同一运行时
+3. ✅ 常驻 Chromium minter 收进 `PoTokenProvider`；✅ 本地 JS 解码（Node + EJS）
 4. ✅ PipePipeExtractor resolve 收进网关接口；⏳ 登录态实测（需真实 cookie）
 5. ✅ SABR 下载驱动（VOD）：分段拉取、attestation/reload 自愈、ffmpeg 合并；
    ⏳ 断点续传 + post-live

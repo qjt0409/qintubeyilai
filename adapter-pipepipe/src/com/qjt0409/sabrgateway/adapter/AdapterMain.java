@@ -4,14 +4,12 @@ import com.qjt0409.sabrgateway.api.HttpApiServer;
 import com.qjt0409.sabrgateway.core.Core.Config;
 import com.qjt0409.sabrgateway.core.Core.FileLoginSession;
 import com.qjt0409.sabrgateway.core.Core.GatewayService;
-import com.qjt0409.sabrgateway.core.Core.NotWiredEngine;
 
 import java.nio.file.Files;
 
 /**
  * Gateway entry point with the PipePipe adapter wired: resident PO token
- * minter + extractor resolve + SABR download driver. Local JS decoder
- * is still a placeholder (capabilities reports it as not wired).
+ * minter + extractor resolve + SABR download driver + local JS decoder.
  */
 public final class AdapterMain {
     public static void main(String[] args) throws Exception {
@@ -21,9 +19,9 @@ public final class AdapterMain {
 
         FileLoginSession session = new FileLoginSession(config.dataDir());
         MinterClient minter = new MinterClient(session);
-        PipePipeEngine engine = new PipePipeEngine(session, minter);
+        LocalJsDecoder jsDecoder = new LocalJsDecoder(config.dataDir());
+        PipePipeEngine engine = new PipePipeEngine(session, minter, jsDecoder);
         SabrDriver driver = new SabrDriver(engine, minter);
-        NotWiredEngine placeholder = new NotWiredEngine();
 
         GatewayService svc = new GatewayService(
                 config,
@@ -31,7 +29,7 @@ public final class AdapterMain {
                 driver,                 // SabrDownloadDriver (SABR session + ffmpeg)
                 session,
                 minter,                 // PoTokenProvider (resident Chromium)
-                placeholder);           // JsDecoder (remote fallback for now)
+                jsDecoder);             // JsDecoder (local EJS solver in Node)
 
         new HttpApiServer(svc).start();
         Thread.currentThread().join();

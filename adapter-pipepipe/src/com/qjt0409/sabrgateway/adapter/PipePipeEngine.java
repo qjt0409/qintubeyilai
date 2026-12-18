@@ -10,6 +10,7 @@ import com.qjt0409.sabrgateway.spi.Spi.LoginSessionProvider;
 import com.qjt0409.sabrgateway.spi.Spi.PoTokenProvider;
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.ServiceList;
+import org.schabi.newpipe.extractor.services.youtube.YoutubeApiDecoder;
 import org.schabi.newpipe.extractor.services.youtube.YoutubePoTokenResult;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.DeliveryMethod;
@@ -26,17 +27,21 @@ import java.util.Map;
  * extractor keeps the player client and login tokens in static state;
  * the gateway forces mweb when logged in, mirroring PipePipe.
  *
- * Note: sig/n deobfuscation currently uses the extractor's built-in
- * remote fallback (api.pipepipe.dev) until a local JsDecoder is wired.
+ * Sig/n deobfuscation runs locally via LocalJsDecoder (EJS solver in
+ * Node); the extractor's api.pipepipe.dev fallback only fires if the
+ * local decoder throws.
  */
 public final class PipePipeEngine implements ExtractorEngine {
     private final LoginSessionProvider session;
     private final PoTokenProvider tokenProvider;
+    private final LocalJsDecoder jsDecoder;
     private boolean initialized;
 
-    public PipePipeEngine(LoginSessionProvider session, PoTokenProvider tokenProvider) {
+    public PipePipeEngine(LoginSessionProvider session, PoTokenProvider tokenProvider,
+                          LocalJsDecoder jsDecoder) {
         this.session = session;
         this.tokenProvider = tokenProvider;
+        this.jsDecoder = jsDecoder;
     }
 
     @Override
@@ -49,6 +54,7 @@ public final class PipePipeEngine implements ExtractorEngine {
             return;
         }
         NewPipe.init(Downloaders.fromEnv());
+        YoutubeApiDecoder.setLocalDecoder(jsDecoder);
         NewPipe.setYoutubePoTokenResolver(videoId -> {
             try {
                 PoTokenResult r = tokenProvider.playerPoToken(videoId);
