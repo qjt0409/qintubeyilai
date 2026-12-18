@@ -134,6 +134,9 @@ base.js 24h 落盘缓存、signatureTimestamp 提取；EJS solver
 
 ## 两种部署路线（都要）
 
+详细实施步骤（Dockerfile/compose/部署验证、App 移植结构与验收）
+见 [docs/DEPLOYMENT-AND-APP.md](docs/DEPLOYMENT-AND-APP.md)。
+
 同一套引擎，两种落点，接口契约不变：
 
 ### 路线 A：网关 Docker（路由器常驻）
