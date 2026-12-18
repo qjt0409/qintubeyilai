@@ -113,6 +113,14 @@ public final class MinterClient implements PoTokenProvider {
         return new PoTokenResult(visitorData, clientVersion, token, userSessionId);
     }
 
+    /** Invalidate the minter and mint a fresh token, returned as raw bytes
+     *  for YoutubeSabrSession.setPoToken (attestation recovery). */
+    public byte[] mintFreshTokenBytes(String videoId) throws EngineException {
+        invalidate();
+        PoTokenResult r = playerPoToken(videoId);
+        return java.util.Base64.getUrlDecoder().decode(r.playerPoToken());
+    }
+
     @Override
     public void invalidate() {
         try {

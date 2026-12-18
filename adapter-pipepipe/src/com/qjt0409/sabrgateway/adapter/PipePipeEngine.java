@@ -61,21 +61,27 @@ public final class PipePipeEngine implements ExtractorEngine {
         initialized = true;
     }
 
-    @Override
-    public synchronized ResolveResult resolve(VideoRef ref, String client)
+    /** Fetch raw StreamInfo (SABR info rides in stream deliveryMethodInfo).
+     *  Synchronized only for the fetch; downloads run outside this lock. */
+    public synchronized StreamInfo fetchStreamInfo(String videoId, String client)
             throws EngineException {
         ensureInit();
         boolean loggedIn = session.status().loggedIn();
         ServiceList.YouTube.setTokens(loggedIn ? session.cookieHeader() : null);
         NewPipe.setYoutubePlayerClient(client);
-        StreamInfo info;
         try {
-            info = StreamInfo.getInfo(
-                    "https://www.youtube.com/watch?v=" + ref.videoId());
+            return StreamInfo.getInfo("https://www.youtube.com/watch?v=" + videoId);
         } catch (Exception e) {
             throw new EngineException("RESOLVE_FAILED",
                     "extractor resolve failed: " + rootMessage(e), e);
         }
+    }
+
+    @Override
+    public ResolveResult resolve(VideoRef ref, String client)
+            throws EngineException {
+        boolean loggedIn = session.status().loggedIn();
+        StreamInfo info = fetchStreamInfo(ref.videoId(), client);
         List<FormatInfo> formats = new ArrayList<>();
         for (VideoStream v : info.getVideoOnlyStreams()) {
             formats.add(videoFormat(v, "video"));

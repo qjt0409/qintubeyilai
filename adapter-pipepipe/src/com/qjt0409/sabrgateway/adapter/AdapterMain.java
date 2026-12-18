@@ -10,8 +10,8 @@ import java.nio.file.Files;
 
 /**
  * Gateway entry point with the PipePipe adapter wired: resident PO token
- * minter + extractor resolve. SABR download driver and local JS decoder
- * are still placeholders (capabilities reports them as not wired).
+ * minter + extractor resolve + SABR download driver. Local JS decoder
+ * is still a placeholder (capabilities reports it as not wired).
  */
 public final class AdapterMain {
     public static void main(String[] args) throws Exception {
@@ -22,12 +22,13 @@ public final class AdapterMain {
         FileLoginSession session = new FileLoginSession(config.dataDir());
         MinterClient minter = new MinterClient(session);
         PipePipeEngine engine = new PipePipeEngine(session, minter);
+        SabrDriver driver = new SabrDriver(engine, minter);
         NotWiredEngine placeholder = new NotWiredEngine();
 
         GatewayService svc = new GatewayService(
                 config,
                 engine,                 // ExtractorEngine (PipePipe, mweb)
-                placeholder,            // SabrDownloadDriver (not wired yet)
+                driver,                 // SabrDownloadDriver (SABR session + ffmpeg)
                 session,
                 minter,                 // PoTokenProvider (resident Chromium)
                 placeholder);           // JsDecoder (remote fallback for now)

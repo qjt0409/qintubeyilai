@@ -28,7 +28,7 @@ BotGuard / SABR 的跟版。
 | 登录注入（接口侧） | ✅ | cookie 存取/状态/清除，值永不回显；登录后强制 mweb 已验证 |
 | PO token 铸造（无头 Chromium） | ✅ **常驻 minter 已接** | 子进程保活 Chromium+minter，登录变更/临过期/失败自动重建 |
 | PipePipe extractor 适配（resolve/mweb） | ✅ **已收进网关接口** | `POST /api/v1/resolve` 实测返回 26 条 SABR 格式；第二次 resolve 2.8s（minter 复用） |
-| SABR 下载驱动 | ⏳ 未接 | 同上，任务生命周期已通，驱动待接 |
+| SABR 下载驱动 | ✅ **已接并实测** | 音频 m4a + 480p mkv 均下载完成并 ffprobe 验证；post-live/断点续传未移植 |
 | session refresh（cookie 轮换） | ⏳ 未接 | 接口预留 |
 | stream 代理播放 | 🔒 预留 | 接口占位，返回 501 |
 
@@ -74,7 +74,19 @@ poTokenProviderWired:true`（下载/本地解码仍 false）。
 8.2s（含 minter 冷启动）返回 26 条格式（itag 313 2160p vp9 …
 249 opus，全部 SABR，带宽高/fps/码率）；换视频第二次 2.8s，
 bootstrap 只跑了一次。默认 client（visionos）同样可 resolve
-（19 条格式）。下载任务仍如实返回 `ENGINE_NOT_WIRED`。
+（19 条格式）。
+
+### SABR 下载验证记录（2026-12-19）
+
+`capabilities` 返回 `sabrDownloadWired:true` 后实测两个任务：
+音频（quality=audio, m4a）完成 3,449,447 字节，ffprobe 为 AAC
+213.09s；480p mkv（h264 854×480 + opus）约 20s 完成
+17,537,274 字节，时长 213.06s，`/downloads/{id}/file` 取回文件
+sha256 与落盘一致。驱动移植自 PipePipeClient 的 SabrDownloader /
+SabrSegmentWriter / SabrRequestCoordinator / attestation 重试
+（普通 VOD 路径）；post-live 与断点续传 checkpoint 未移植，
+post-live 任务返回 `POST_LIVE_NOT_SUPPORTED`。合并用系统
+ffmpeg stream copy（`SABR_FFMPEG_BIN` 可指定路径）。
 
 ## 架构
 
@@ -243,8 +255,8 @@ node token-probe.mjs
 2. ✅ 无头 Chromium 铸 PO token 验证（匿名）
 3. ✅ 常驻 Chromium minter 收进 `PoTokenProvider`；⏳ JS 解码共用同一运行时
 4. ✅ PipePipeExtractor resolve 收进网关接口；⏳ 登录态实测（需真实 cookie）
-5. ⏳ SABR 下载驱动：分段拉取、attestation/reload 自愈、ffmpeg 合并、
-   断点续传
+5. ✅ SABR 下载驱动（VOD）：分段拉取、attestation/reload 自愈、ffmpeg 合并；
+   ⏳ 断点续传 + post-live
 6. ⏳ session refresh：cookie 轮换保活
 7. 🔒 stream 代理播放接口实现
 8. 🔒 QinTube / MyWrtHub 改走本服务接口
