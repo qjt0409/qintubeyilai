@@ -3,3 +3,5 @@ data/
 *.cookies
 adapter-pipepipe/resolve-probe/libs/
 adapter-pipepipe/resolve-probe/build/
+adapter-pipepipe/libs/
+adapter-pipepipe/build/

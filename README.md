@@ -26,8 +26,8 @@ BotGuard / SABR 的跟版。
 |---|---|---|
 | HTTP 接口层 | ✅ 完成并冒烟通过 | 鉴权、capabilities、登录会话、resolve、异步下载任务、预留 stream |
 | 登录注入（接口侧） | ✅ | cookie 存取/状态/清除，值永不回显；登录后强制 mweb 已验证 |
-| PO token 铸造（无头 Chromium） | ✅ **已实测通过** | 见下方验证记录，匿名 CONTENT 绑定，两个视频各铸一枚 |
-| PipePipe extractor 适配（resolve/mweb） | ✅ **匿名探针已跑通** | mweb + PO token resolve 出 22 视频 + 4 音频 SABR 格式；网关接口仍返回 501，待收进常驻进程 |
+| PO token 铸造（无头 Chromium） | ✅ **常驻 minter 已接** | 子进程保活 Chromium+minter，登录变更/临过期/失败自动重建 |
+| PipePipe extractor 适配（resolve/mweb） | ✅ **已收进网关接口** | `POST /api/v1/resolve` 实测返回 26 条 SABR 格式；第二次 resolve 2.8s（minter 复用） |
 | SABR 下载驱动 | ⏳ 未接 | 同上，任务生命周期已通，驱动待接 |
 | session refresh（cookie 轮换） | ⏳ 未接 | 接口预留 |
 | stream 代理播放 | 🔒 预留 | 接口占位，返回 501 |
@@ -65,6 +65,16 @@ token 回调 resolve `dQw4w9WgXcQ`，拿到标题/时长/播放量和
 **22 条视频格式（2160p–144p）+ 4 条音频格式，全部
 `delivery=SABR`**。sig/n 解码暂走 extractor 内置的远程回退
 （api.pipepipe.dev），正式版需接本地解码器，见探针 README。
+
+### 网关常驻 resolve 验证记录（2026-12-19）
+
+`run-adapter.sh` 启动后 `capabilities` 返回 `engineWired:true,
+poTokenProviderWired:true`（下载/本地解码仍 false）。
+`POST /api/v1/resolve {videoId:dQw4w9WgXcQ, client:mweb}` 首次
+8.2s（含 minter 冷启动）返回 26 条格式（itag 313 2160p vp9 …
+249 opus，全部 SABR，带宽高/fps/码率）；换视频第二次 2.8s，
+bootstrap 只跑了一次。默认 client（visionos）同样可 resolve
+（19 条格式）。下载任务仍如实返回 `ENGINE_NOT_WIRED`。
 
 ## 架构
 
@@ -147,12 +157,25 @@ curl -X POST -H 'X-Api-Key: <key>' \
 
 ## 运行
 
-本地（JDK 17+，核心无第三方依赖）：
+带 PipePipe 适配运行（resolve 可用；需 JDK 25、Node 22+、
+chrome-headless-shell/Chromium、PipePipe 检出）：
+
+```bash
+PIPEPIPE_EXTRACTOR_DIR=/path/to/PipePipe/PipePipeExtractor \
+JAVA_HOME=/path/to/jdk25 adapter-pipepipe/build-adapter.sh
+JAVA_HOME=/path/to/jdk25 CHROME_BIN=/path/to/chrome-headless-shell \
+SABR_GOOGLE_API_KEY=... SABR_REQUEST_KEY=... SABR_API_KEY=改成你的key \
+./run-adapter.sh
+curl -X POST -H 'X-Api-Key: 改成你的key' \
+  -d '{"videoId":"dQw4w9WgXcQ","client":"mweb"}' \
+  localhost:18765/api/v1/resolve
+```
+
+只跑接口层（JDK 17+，核心无第三方依赖，resolve 返回 501）：
 
 ```bash
 ./build.sh
 SABR_API_KEY=改成你的key ./run.sh
-curl -H 'X-Api-Key: 改成你的key' localhost:18765/api/v1/capabilities
 ```
 
 Docker（镜像按 Java 25 写，因为 PipePipeExtractor 要求 25 toolchain，
@@ -206,11 +229,10 @@ node token-probe.mjs
 │   │   ├── token-probe.mjs
 │   │   ├── sabr_po_token.js   vendored 自 PipePipe (GPL-3)
 │   │   └── README.md
-│   └── resolve-probe/         extractor + mweb resolve 验证 ✅
-│       ├── ResolveProbe.java
-│       ├── mint-token.mjs
-│       ├── build-and-run.sh
-│       └── README.md
+│   ├── resolve-probe/         extractor + mweb resolve 验证 ✅
+│   ├── minter/minter.mjs      常驻 PO token minter 子进程 ✅
+│   ├── src/.../adapter/       网关适配层（引擎/minter 客户端/入口）
+│   └── build-adapter.sh       适配层构建（javac，无 Gradle）
 ├── docs/PIPEPIPE-INTEGRATION.md  PipePipe 组件 → SPI 映射与接入步骤
 └── examples/client.py         调用示例
 ```
@@ -219,9 +241,8 @@ node token-probe.mjs
 
 1. ✅ 接口层 + 登录会话 + 任务生命周期
 2. ✅ 无头 Chromium 铸 PO token 验证（匿名）
-3. ⏳ 常驻 Chromium 运行时（token + JS 解码共用，对应
-   `SharedWebViewRuntime`）收进 `PoTokenProvider` / `JsDecoder`
-4. ✅ PipePipeExtractor 匿名 mweb resolve 探针；⏳ 收进常驻进程 + 登录注入
+3. ✅ 常驻 Chromium minter 收进 `PoTokenProvider`；⏳ JS 解码共用同一运行时
+4. ✅ PipePipeExtractor resolve 收进网关接口；⏳ 登录态实测（需真实 cookie）
 5. ⏳ SABR 下载驱动：分段拉取、attestation/reload 自愈、ffmpeg 合并、
    断点续传
 6. ⏳ session refresh：cookie 轮换保活
