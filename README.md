@@ -30,7 +30,7 @@ BotGuard / SABR 的跟版。
 | PipePipe extractor 适配（resolve/mweb） | ✅ **已收进网关接口** | `POST /api/v1/resolve` 实测返回 26 条 SABR 格式；第二次 resolve 2.8s（minter 复用） |
 | 本地 JS 解码（sig/n） | ✅ **已接并实测** | Node 常驻跑 EJS solver，冷解码约 2s、热解码毫秒级，不走远程回退 |
 | SABR 下载驱动 | ✅ **已接并实测** | 音频 m4a + 480p mkv 均下载完成并 ffprobe 验证；post-live/断点续传未移植 |
-| Docker 完整适配镜像 | ⏳ 已备、未实机构建 | Dockerfile/compose 就绪，布局模拟验证过；等路由器上 `docker compose up --build` 实测 |
+| Docker 完整适配镜像 | ⏳ 已备、未实机构建 | Dockerfile/compose 就绪，布局模拟验证过；GitHub Actions 构建推 GHCR 后路由器 pull 实测（workflow 需网页端添加，见 docs/docker-workflow.yml） |
 | session refresh（cookie 轮换） | ⏳ 未接 | 接口预留 |
 | stream 代理播放 | 🔒 预留 | 接口占位，返回 501 |
 

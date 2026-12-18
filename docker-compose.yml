@@ -1,6 +1,8 @@
 services:
   sabr-gateway:
-    build: .
+    image: ghcr.io/qjt0409/qintubeyilai:latest
+    # Or build locally instead of pulling: comment image, uncomment build.
+    # build: .
     container_name: sabr-gateway
     restart: unless-stopped
     environment:
