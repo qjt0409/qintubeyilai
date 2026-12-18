@@ -37,7 +37,7 @@ RUN mkdir -p /opt/pipepipe \
       "https://raw.githubusercontent.com/InfinityLoop1308/PipePipeClient/${PIPEPIPE_CLIENT_COMMIT}/app/src/main/java/org/schabi/newpipe/youtube/LocalDomPoTokenProvider.kt"
 RUN PIPEPIPE_EXTRACTOR_DIR=/opt/PipePipeExtractor \
     JAVA_HOME=/opt/java/openjdk \
-    adapter-pipepipe/build-adapter.sh \
+    bash adapter-pipepipe/build-adapter.sh \
  && rm -f adapter-pipepipe/libs/wire-compiler.jar
 
 # ---------- runtime ----------
@@ -78,4 +78,4 @@ VOLUME ["/data"]
 EXPOSE 18765
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD curl -sf http://127.0.0.1:18765/healthz || exit 1
-ENTRYPOINT ["./run-adapter.sh"]
+ENTRYPOINT ["bash", "./run-adapter.sh"]
