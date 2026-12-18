@@ -27,7 +27,7 @@ BotGuard / SABR 的跟版。
 | HTTP 接口层 | ✅ 完成并冒烟通过 | 鉴权、capabilities、登录会话、resolve、异步下载任务、预留 stream |
 | 登录注入（接口侧） | ✅ | cookie 存取/状态/清除，值永不回显；登录后强制 mweb 已验证 |
 | PO token 铸造（无头 Chromium） | ✅ **已实测通过** | 见下方验证记录，匿名 CONTENT 绑定，两个视频各铸一枚 |
-| PipePipe extractor 适配（resolve/mweb） | ⏳ 未接 | 返回 `501 ENGINE_NOT_WIRED`，接入映射已写好 |
+| PipePipe extractor 适配（resolve/mweb） | ✅ **匿名探针已跑通** | mweb + PO token resolve 出 22 视频 + 4 音频 SABR 格式；网关接口仍返回 501，待收进常驻进程 |
 | SABR 下载驱动 | ⏳ 未接 | 同上，任务生命周期已通，驱动待接 |
 | session refresh（cookie 轮换） | ⏳ 未接 | 接口预留 |
 | stream 代理播放 | 🔒 预留 | 接口占位，返回 501 |
@@ -56,6 +56,15 @@ PROBE_OK
 （CDP 拦截文档请求回空白页，等价于 PipePipe 的
 `loadDataWithBaseURL("https://www.youtube.com/", blank)`）；integrity
 token 有效期 12 小时，minter 可复用按 videoId 逐个铸 token。
+
+### 匿名 mweb resolve 验证记录（2026-12-19）
+
+`adapter-pipepipe/resolve-probe/` 把整条链串起来实测：铸 token →
+PipePipeExtractor（源码 javac 编译，JDK 25）以 mweb 客户端 +
+token 回调 resolve `dQw4w9WgXcQ`，拿到标题/时长/播放量和
+**22 条视频格式（2160p–144p）+ 4 条音频格式，全部
+`delivery=SABR`**。sig/n 解码暂走 extractor 内置的远程回退
+（api.pipepipe.dev），正式版需接本地解码器，见探针 README。
 
 ## 架构
 
@@ -193,9 +202,14 @@ node token-probe.mjs
 │   ├── model/Models.java      线上模型
 │   └── spi/Spi.java           内部 SPI 定义
 ├── adapter-pipepipe/
-│   └── token-probe/           无头 Chromium 铸 PO token 验证 ✅
-│       ├── token-probe.mjs
-│       ├── sabr_po_token.js   vendored 自 PipePipe (GPL-3)
+│   ├── token-probe/           无头 Chromium 铸 PO token 验证 ✅
+│   │   ├── token-probe.mjs
+│   │   ├── sabr_po_token.js   vendored 自 PipePipe (GPL-3)
+│   │   └── README.md
+│   └── resolve-probe/         extractor + mweb resolve 验证 ✅
+│       ├── ResolveProbe.java
+│       ├── mint-token.mjs
+│       ├── build-and-run.sh
 │       └── README.md
 ├── docs/PIPEPIPE-INTEGRATION.md  PipePipe 组件 → SPI 映射与接入步骤
 └── examples/client.py         调用示例
@@ -207,7 +221,7 @@ node token-probe.mjs
 2. ✅ 无头 Chromium 铸 PO token 验证（匿名）
 3. ⏳ 常驻 Chromium 运行时（token + JS 解码共用，对应
    `SharedWebViewRuntime`）收进 `PoTokenProvider` / `JsDecoder`
-4. ⏳ PipePipeExtractor 适配：mweb resolve、登录注入、格式列表
+4. ✅ PipePipeExtractor 匿名 mweb resolve 探针；⏳ 收进常驻进程 + 登录注入
 5. ⏳ SABR 下载驱动：分段拉取、attestation/reload 自愈、ffmpeg 合并、
    断点续传
 6. ⏳ session refresh：cookie 轮换保活
