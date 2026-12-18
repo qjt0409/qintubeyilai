@@ -1,0 +1,11 @@
+services:
+  sabr-gateway:
+    build: .
+    container_name: sabr-gateway
+    restart: unless-stopped
+    environment:
+      SABR_API_KEY: "${SABR_API_KEY:?set SABR_API_KEY}"
+    ports:
+      - "127.0.0.1:18765:18765"
+    volumes:
+      - ./data:/data

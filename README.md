@@ -1,0 +1,232 @@
+# qintubeyilai — QinTube 依赖 · YouTube SABR 网关
+
+独立的 YouTube SABR 网关服务（内部代号 `sabr-gateway`）：把
+[PipePipe](https://github.com/InfinityLoop1308/PipePipe) 的**提取器芯、
+登录注入 + mweb、PO token 生成、SABR 下载驱动**收进一个服务里，对外只
+暴露稳定的 HTTP JSON 接口（`/api/v1`）。QinTube、MyWrtHub 或任何脚本
+直接调用这个接口即可，不用各自再搬一遍 YouTube 协议，也不用各自维护
+BotGuard / SABR 的跟版。
+
+> 一句话：**其他应用只认接口，协议脏活都在这个服务里。**
+
+## 为什么做这个
+
+- YouTube 现在对未登录/无 PO token 的请求越来越严（`Sign in to confirm
+  you're not a bot`），yt-dlp 无 cookie 时经常被拦。
+- PipePipe 已经把整条链跑通了：登录 cookie 注入、mweb 客户端、WebView
+  里跑 BotGuard 铸 PO token、SABR 分段下载。但它是个 Android App，
+  逻辑散在 extractor 和客户端两层，没法直接给路由器上的其他服务用。
+- 本项目把这条链搬成一个独立服务：Java 核心 + 无头 Chromium 顶替
+  Android WebView，接口先定死，引擎在后面慢慢接、慢慢跟版，调用方
+  不受影响。
+
+## 当前状态（2026-12-19）
+
+| 模块 | 状态 | 说明 |
+|---|---|---|
+| HTTP 接口层 | ✅ 完成并冒烟通过 | 鉴权、capabilities、登录会话、resolve、异步下载任务、预留 stream |
+| 登录注入（接口侧） | ✅ | cookie 存取/状态/清除，值永不回显；登录后强制 mweb 已验证 |
+| PO token 铸造（无头 Chromium） | ✅ **已实测通过** | 见下方验证记录，匿名 CONTENT 绑定，两个视频各铸一枚 |
+| PipePipe extractor 适配（resolve/mweb） | ⏳ 未接 | 返回 `501 ENGINE_NOT_WIRED`，接入映射已写好 |
+| SABR 下载驱动 | ⏳ 未接 | 同上，任务生命周期已通，驱动待接 |
+| session refresh（cookie 轮换） | ⏳ 未接 | 接口预留 |
+| stream 代理播放 | 🔒 预留 | 接口占位，返回 501 |
+
+### PO token 验证记录（2026-12-19，匿名）
+
+用 `adapter-pipepipe/token-probe/token-probe.mjs` 在
+chrome-headless-shell 159 上按 PipePipe 的路子完整跑通：
+
+```
+browser: HeadlessChrome/159.0.8154.112
+home status: 200
+bootstrap: {"clientName":"WEB","clientVersion":"2.20261217.00.00",
+            "binding":"CONTENT","hasVisitorData":true,...}
+botguardResponse bytes: 1868
+GenerateIT status: 200
+integrity token bytes: 72  ttlSeconds: 43200
+minter ready
+minted for dQw4w9WgXcQ  tokenBytes: 97  base64urlLen: 130
+minted for aqz-KE-bpKQ  tokenBytes: 97  base64urlLen: 130
+PROBE_OK
+```
+
+要点：UA 必须和浏览器引擎一致（只去掉 headless 标记，对应 PipePipe
+去掉 WebView 的 `wv` 标记）；BotGuard 在 youtube.com 源的空白页里跑
+（CDP 拦截文档请求回空白页，等价于 PipePipe 的
+`loadDataWithBaseURL("https://www.youtube.com/", blank)`）；integrity
+token 有效期 12 小时，minter 可复用按 videoId 逐个铸 token。
+
+## 架构
+
+```
+其他应用 (QinTube / MyWrtHub / 脚本)
+        │  HTTP JSON, /api/v1, X-Api-Key 鉴权
+        ▼
+┌────────────────────────────────────────────────────┐
+│ sabr-gateway 核心 (Java, 无第三方依赖)               │
+│  api/HttpApiServer   公开接口                        │
+│  core                配置 / 登录会话 / 任务编排       │
+│  model               线上模型（稳定契约）             │
+│  spi                 内部接口（见下）                 │
+├────────────────────────────────────────────────────┤
+│ 适配层 adapter-pipepipe (进行中)                     │
+│  ExtractorEngine      ← PipePipeExtractor (mweb)    │
+│  LoginSessionProvider ← cookie 注入 + SAPISIDHASH    │
+│  PoTokenProvider      ← 无头 Chromium 跑 BotGuard ✅ │
+│  JsDecoder            ← 无头 Chromium 解 sig/n       │
+│  SabrDownloadDriver   ← YoutubeSabrSession + 合并    │
+└────────────────────────────────────────────────────┘
+        │
+        ▼
+   YouTube (InnerTube mweb + SABR)
+```
+
+为什么不能只搬 extractor：PO token 生成和 sig/n JS 解码在 PipePipe
+客户端层，extractor 只留了回调口
+（`NewPipe.setYoutubePoTokenResolver`、`YoutubeApiDecoder.setLocalDecoder`）。
+所以适配层 = extractor 芯 + 客户端三件套的等价实现，其中 WebView
+换成无头 Chromium。详细映射见
+[docs/PIPEPIPE-INTEGRATION.md](docs/PIPEPIPE-INTEGRATION.md)。
+
+## 接口一览
+
+完整契约见 [openapi.yaml](openapi.yaml)。设置 `SABR_API_KEY` 后，
+`/api/v1/*` 需要 `Authorization: Bearer <key>` 或 `X-Api-Key: <key>`；
+`/healthz` 不需要。错误统一为
+`{"error":{"code":"...","message":"..."}}`，code 是稳定的机器可读值。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/healthz` | 健康检查（免鉴权） |
+| GET | `/api/v1/capabilities` | 引擎/token/解码器是否接好、登录态、可用 client |
+| GET | `/api/v1/session` | 登录状态（不回显 cookie 值） |
+| PUT | `/api/v1/session/cookies` | 注入登录 cookie `{cookieHeader}` |
+| DELETE | `/api/v1/session` | 清除登录 |
+| POST | `/api/v1/session/refresh` | 轮换短期 session cookie（待接） |
+| POST | `/api/v1/resolve` | `{videoId\|url, client?}` → 元数据 + 格式列表 |
+| POST | `/api/v1/downloads` | 建下载任务 → `202 {id, state:QUEUED,...}` |
+| GET | `/api/v1/downloads` / `/{id}` | 任务列表 / 单个任务（进度、错误码） |
+| POST | `/api/v1/downloads/{id}/cancel` | 取消任务 |
+| DELETE | `/api/v1/downloads/{id}` | 删除任务记录 |
+| GET | `/api/v1/downloads/{id}/file` | 下载完成的文件（未完成 409） |
+| GET | `/api/v1/stream/{videoId}` | **预留**代理播放流，未实现返回 501 |
+
+下载请求字段：`videoId|url` 必填其一；`videoItag/audioItag` 精确选
+格式，或 `quality`（`best|2160p|1440p|1080p|720p|480p|audio`）；
+`container`（`mkv|mp4|webm|m4a|opus`）；`outputName`；`client`
+（`mweb|visionos|tv_samsung`，登录时忽略、强制 mweb，与 PipePipe 一致）。
+
+任务状态机：`QUEUED → RESOLVING → DOWNLOADING → MUXING → COMPLETED`，
+失败 `FAILED`（带 `errorCode`），取消 `CANCELLED`。post-live 等无总长
+场景 `progress` 为 null。
+
+调用示例（纯标准库）：[examples/client.py](examples/client.py)
+
+```bash
+curl -H 'X-Api-Key: <key>' localhost:18765/api/v1/capabilities
+curl -X PUT -H 'X-Api-Key: <key>' \
+  -d '{"cookieHeader":"LOGIN_INFO=...; SAPISID=...; __Secure-3PAPISID=..."}' \
+  localhost:18765/api/v1/session/cookies
+curl -X POST -H 'X-Api-Key: <key>' \
+  -d '{"url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ"}' \
+  localhost:18765/api/v1/resolve
+curl -X POST -H 'X-Api-Key: <key>' \
+  -d '{"videoId":"dQw4w9WgXcQ","quality":"1080p","container":"mkv"}' \
+  localhost:18765/api/v1/downloads
+```
+
+## 运行
+
+本地（JDK 17+，核心无第三方依赖）：
+
+```bash
+./build.sh
+SABR_API_KEY=改成你的key ./run.sh
+curl -H 'X-Api-Key: 改成你的key' localhost:18765/api/v1/capabilities
+```
+
+Docker（镜像按 Java 25 写，因为 PipePipeExtractor 要求 25 toolchain，
+适配层接入后不用换镜像）：
+
+```bash
+SABR_API_KEY=改成你的key docker compose up -d --build
+```
+
+环境变量：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `SABR_HOST` | `127.0.0.1` | 监听地址 |
+| `SABR_PORT` | `18765` | 监听端口（避开 QinTube 的 8765） |
+| `SABR_API_KEY` | 空 | 设置后 `/api/v1/*` 需要鉴权 |
+| `SABR_DATA_DIR` | `data` | 数据目录，cookie 存 `session.cookies`（0600） |
+| `SABR_DOWNLOAD_DIR` | `data/downloads` | 下载文件目录 |
+
+PO token 探针（Node 22+ + chrome-headless-shell/Chromium）：
+
+```bash
+cd adapter-pipepipe/token-probe
+CHROME_BIN=/path/to/chrome-headless-shell \
+SABR_GOOGLE_API_KEY=... SABR_REQUEST_KEY=... \
+node token-probe.mjs
+# 成功最后一行 PROBE_OK；设 SABR_COOKIE_HEADER 则用登录 cookie 跑
+```
+
+两个 key 不在本仓库存放：从 PipePipe 源码
+`LocalDomPoTokenProvider.kt` 里取，或用 `PIPEPIPE_PROVIDER_KT`
+指向该文件让探针自己读。
+
+## 目录结构
+
+```
+.
+├── README.md                  本文件
+├── LICENSE                    GPL-3.0
+├── openapi.yaml               接口契约（调用方以此为准）
+├── build.sh / run.sh          本地构建运行
+├── Dockerfile / docker-compose.yml
+├── src/main/java/com/qjt0409/sabrgateway/
+│   ├── Main.java              入口 + 适配层装配点
+│   ├── api/HttpApiServer.java 公开 HTTP 接口
+│   ├── core/Core.java         配置/会话/任务存储/编排/未接引擎占位
+│   ├── model/Models.java      线上模型
+│   └── spi/Spi.java           内部 SPI 定义
+├── adapter-pipepipe/
+│   └── token-probe/           无头 Chromium 铸 PO token 验证 ✅
+│       ├── token-probe.mjs
+│       ├── sabr_po_token.js   vendored 自 PipePipe (GPL-3)
+│       └── README.md
+├── docs/PIPEPIPE-INTEGRATION.md  PipePipe 组件 → SPI 映射与接入步骤
+└── examples/client.py         调用示例
+```
+
+## 路线图
+
+1. ✅ 接口层 + 登录会话 + 任务生命周期
+2. ✅ 无头 Chromium 铸 PO token 验证（匿名）
+3. ⏳ 常驻 Chromium 运行时（token + JS 解码共用，对应
+   `SharedWebViewRuntime`）收进 `PoTokenProvider` / `JsDecoder`
+4. ⏳ PipePipeExtractor 适配：mweb resolve、登录注入、格式列表
+5. ⏳ SABR 下载驱动：分段拉取、attestation/reload 自愈、ffmpeg 合并、
+   断点续传
+6. ⏳ session refresh：cookie 轮换保活
+7. 🔒 stream 代理播放接口实现
+8. 🔒 QinTube / MyWrtHub 改走本服务接口
+
+## 安全注意
+
+- cookie 等于登录凭据：只存本地文件（0600），接口永不回显；服务默认
+  只绑 127.0.0.1，对外暴露务必设 `SABR_API_KEY` 并走反代 TLS。
+- PO token 不对外暴露，只在服务内部流转。
+- 登录 cookie 建议用小号；YouTube 账号风控自担。
+
+## 上游与许可
+
+- 上游：[InfinityLoop1308/PipePipe](https://github.com/InfinityLoop1308/PipePipe)
+  （含 PipePipeClient / PipePipeExtractor），基线主线 `8f8ec7aa`
+  （2026-12-18）。`sabr_po_token.js` vendored 自 PipePipeClient，
+  文件头有出处标注。
+- 本项目 GPL-3.0，与上游一致，见 [LICENSE](LICENSE)。
+- 与 YouTube / Google 无关；下载内容请遵守当地法律与平台条款，
+  仅用于个人学习与自有内容管理。

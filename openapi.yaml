@@ -1,0 +1,130 @@
+openapi: 3.0.3
+info:
+  title: sabr-gateway API
+  version: v1
+  description: >
+    Independent YouTube SABR gateway. Other applications code against this
+    contract; the PipePipe engine behind it can change without breaking callers.
+servers:
+  - url: http://127.0.0.1:18765
+security:
+  - apiKey: []
+paths:
+  /healthz:
+    get:
+      security: []
+      summary: Health check (no auth)
+      responses: { '200': { description: ok } }
+  /api/v1/capabilities:
+    get:
+      summary: Engine/token/decoder wiring, login state, allowed clients
+      responses: { '200': { description: capabilities } }
+  /api/v1/session:
+    get:
+      summary: Login session status (cookie values are never returned)
+      responses: { '200': { description: session status } }
+    delete:
+      summary: Clear login session
+      responses: { '200': { description: session status } }
+  /api/v1/session/cookies:
+    put:
+      summary: Inject YouTube login cookie header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cookieHeader]
+              properties:
+                cookieHeader: { type: string }
+      responses: { '200': { description: session status } }
+  /api/v1/session/refresh:
+    post:
+      summary: Rotate short-lived session cookies
+      responses:
+        '200': { description: session status }
+        '501': { description: refresh provider not wired yet }
+  /api/v1/resolve:
+    post:
+      summary: Resolve video metadata and formats (logged-in forces mweb)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                videoId: { type: string }
+                url: { type: string }
+                client: { type: string, enum: [mweb, visionos, tv_samsung] }
+      responses:
+        '200': { description: resolve result with formats[] }
+        '400': { description: INVALID_VIDEO }
+        '501': { description: ENGINE_NOT_WIRED }
+  /api/v1/downloads:
+    post:
+      summary: Create an async SABR download job
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                videoId: { type: string }
+                url: { type: string }
+                videoItag: { type: integer }
+                audioItag: { type: integer }
+                quality: { type: string, enum: [best, 2160p, 1440p, 1080p, 720p, 480p, audio] }
+                container: { type: string, enum: [mkv, mp4, webm, m4a, opus] }
+                outputName: { type: string }
+                client: { type: string, enum: [mweb, visionos, tv_samsung] }
+      responses: { '202': { description: created job } }
+    get:
+      summary: List download jobs, newest first
+      responses: { '200': { description: jobs[] } }
+  /api/v1/downloads/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: One job (state, progress, errorCode)
+      responses: { '200': { description: job }, '404': { description: JOB_NOT_FOUND } }
+    delete:
+      summary: Cancel and delete job record
+      responses: { '200': { description: deleted } }
+  /api/v1/downloads/{id}/cancel:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      summary: Cancel a job
+      responses: { '200': { description: job } }
+  /api/v1/downloads/{id}/file:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Finished file (409 FILE_NOT_READY until COMPLETED)
+      responses:
+        '200': { description: file bytes }
+        '409': { description: FILE_NOT_READY }
+  /api/v1/stream/{videoId}:
+    parameters: [{ name: videoId, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: RESERVED proxied SABR playback stream (not implemented yet)
+      responses: { '501': { description: STREAM_NOT_IMPLEMENTED } }
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: Also accepts "Authorization: Bearer <key>". Only enforced when SABR_API_KEY is set.
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+    JobState:
+      type: string
+      enum: [QUEUED, RESOLVING, DOWNLOADING, MUXING, COMPLETED, FAILED, CANCELLED]
