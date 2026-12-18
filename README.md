@@ -29,6 +29,7 @@ BotGuard / SABR 的跟版。
 | PO token 铸造（无头 Chromium） | ✅ **常驻 minter 已接** | 子进程保活 Chromium+minter，登录变更/临过期/失败自动重建 |
 | PipePipe extractor 适配（resolve/mweb） | ✅ **已收进网关接口** | `POST /api/v1/resolve` 实测返回 26 条 SABR 格式；第二次 resolve 2.8s（minter 复用） |
 | SABR 下载驱动 | ✅ **已接并实测** | 音频 m4a + 480p mkv 均下载完成并 ffprobe 验证；post-live/断点续传未移植 |
+| Docker 完整适配镜像 | ⏳ 已备、未实机构建 | Dockerfile/compose 就绪，布局模拟验证过；等路由器上 `docker compose up --build` 实测 |
 | session refresh（cookie 轮换） | ⏳ 未接 | 接口预留 |
 | stream 代理播放 | 🔒 预留 | 接口占位，返回 501 |
 
@@ -131,6 +132,47 @@ base.js 24h 落盘缓存、signatureTimestamp 提取；EJS solver
 换成无头 Chromium。详细映射见
 [docs/PIPEPIPE-INTEGRATION.md](docs/PIPEPIPE-INTEGRATION.md)。
 
+## 两种部署路线（都要）
+
+同一套引擎，两种落点，接口契约不变：
+
+### 路线 A：网关 Docker（路由器常驻）
+
+网关打包成 Docker 镜像跑在路由器上，QinTube / MyWrtHub / 脚本在
+局域网调 `/api/v1`。cookie 只存路由器本地，下载文件落路由器硬盘。
+
+- 镜像内容：JDK 25 + Node + 无头 Chromium（铸 token）+ ffmpeg +
+  extractor/适配层；数据卷存 cookie 与下载目录，API key 与 token
+  两个 key 走环境变量。
+- 内存实测（2026-12-19，resolve 跑起来后）：Java 142MB、Node
+  解码器 298MB、Node minter 57MB、Chromium 子进程合计约 168MB，
+  总 RSS 约 663MB（含共享页重复计数）；刚启动未干活时约 66MB
+  （minter/解码器懒启动）。比 PipePipe 手机 App（共享系统 WebView，
+  播放时约 150–300MB）大 2–3 倍，主要是独立 Chromium + Node +
+  JVM。优化项：JVM 限堆、Chromium 单进程参数、minter 空闲退出。
+- 状态：⏳ 完整镜像待打包（当前 Dockerfile 只有接口层）。
+
+### 路线 B：引擎进 App（Android 单机）
+
+把适配层移植进 QinTube App，单机闭环，不依赖路由器：
+
+| 网关组件 | App 等价实现 |
+|---|---|
+| 无头 Chromium 铸 token | Android WebView 跑 BotGuard（PipePipe 原生路子） |
+| Node EJS 解码器 | WebView 跑 EJS solver 或嵌 QuickJS |
+| Java extractor + 下载驱动 | 直接编进 App（同为 Java，驱动基本平移） |
+| ffmpeg 合并 | MediaMuxer 或 ffmpeg-kit |
+| cookie 手动注入 | App 内 WebView 登录后抓 cookie 存本地 |
+
+- 内存回到手机 App 量级（共享系统 WebView）。
+- 代价：适配层二次移植 + WebView 生命周期/后台下载/前台服务；
+  每台手机各跑一份，文件在手机上，更新发新版 App。
+- 状态：⏳ 待 QinTube 源码接入。
+
+两条路线共用同一套 SPI 切分与验证过的协议逻辑；登录态验证在
+路线 A 里由用户在局域网/App 内本地注入 cookie 完成，cookie 不经过
+聊天与外网。
+
 ## 接口一览
 
 完整契约见 [openapi.yaml](openapi.yaml)。设置 `SABR_API_KEY` 后，
@@ -201,12 +243,29 @@ curl -X POST -H 'X-Api-Key: 改成你的key' \
 SABR_API_KEY=改成你的key ./run.sh
 ```
 
-Docker（镜像按 Java 25 写，因为 PipePipeExtractor 要求 25 toolchain，
-适配层接入后不用换镜像）：
+Docker（完整适配镜像：JDK 25 + Node 22 + chrome-headless-shell 159 +
+ffmpeg，构建时按固定 commit 拉 PipePipeExtractor 并编译适配层，
+`capabilities` 四项 wired 全 true；不再是早期只跑接口层的 501 镜像）：
 
 ```bash
 SABR_API_KEY=改成你的key docker compose up -d --build
+curl -H 'X-Api-Key: 改成你的key' localhost:18765/api/v1/capabilities
 ```
+
+注意：
+
+- compose 默认只绑 `127.0.0.1:18765`。在路由器上部署后，注入 cookie
+  可在路由器 SSH 里 curl 本机，或设 `SABR_BIND=路由器LAN IP` 从局域网
+  访问（务必先设强 `SABR_API_KEY`，cookie 注入接口也在鉴权后）。
+- 镜像构建时会把 PipePipeClient 的 `LocalDomPoTokenProvider.kt`
+  （固定 commit）放进镜像，minter 从中读两个 token key，和本地
+  `PIPEPIPE_PROVIDER_KT` 同理；key 本身是上游源码里公开的，但镜像
+  不要推到公开 registry。想自备 key 可设 `SABR_GOOGLE_API_KEY` /
+  `SABR_REQUEST_KEY` 覆盖。
+- 登录 cookie、下载文件在 `./data` 卷里，删容器不丢。
+- 镜像布局已在本机模拟验证（403 个源文件编译、healthz、
+  capabilities 四项 true）；镜像本身的 `docker build` 尚未在真实
+  Docker 环境跑过，首次部署以路由器上构建结果为准。
 
 环境变量：
 
@@ -270,11 +329,14 @@ node token-probe.mjs
    ⏳ 断点续传 + post-live
 6. ⏳ session refresh：cookie 轮换保活
 7. 🔒 stream 代理播放接口实现
-8. 🔒 QinTube / MyWrtHub 改走本服务接口
+8. ⏳ 路线 A：完整 Docker 镜像部署路由器，QinTube 改走本服务接口
+9. ⏳ 路线 B：引擎移植进 QinTube App（WebView 铸 token/解码）
 
 ## 安全注意
 
-- cookie 等于登录凭据：只存本地文件（0600），接口永不回显；服务默认
+- cookie 等于登录凭据：只存本地文件（0600），接口永不回显；不要把
+  cookie 发到聊天/工单/日志里，注入只走局域网接口或 App 本地。
+  服务默认
   只绑 127.0.0.1，对外暴露务必设 `SABR_API_KEY` 并走反代 TLS。
 - PO token 不对外暴露，只在服务内部流转。
 - 登录 cookie 建议用小号；YouTube 账号风控自担。

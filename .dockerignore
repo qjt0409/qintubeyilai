@@ -1,0 +1,8 @@
+.git
+out/
+data/
+*.cookies
+adapter-pipepipe/libs/
+adapter-pipepipe/build/
+adapter-pipepipe/resolve-probe/libs/
+adapter-pipepipe/resolve-probe/build/

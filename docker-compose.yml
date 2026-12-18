@@ -4,8 +4,20 @@ services:
     container_name: sabr-gateway
     restart: unless-stopped
     environment:
-      SABR_API_KEY: "${SABR_API_KEY:?set SABR_API_KEY}"
+      # Required: pick a long random key. /api/v1/* (including the
+      # cookie injection endpoint) needs it; /healthz does not.
+      SABR_API_KEY: ${SABR_API_KEY:?set SABR_API_KEY in .env or the shell}
+      # Optional overrides; by default the minter reads the token keys
+      # from the PipePipe provider file baked into the image.
+      # SABR_GOOGLE_API_KEY: ${SABR_GOOGLE_API_KEY:-}
+      # SABR_REQUEST_KEY: ${SABR_REQUEST_KEY:-}
     ports:
-      - "127.0.0.1:18765:18765"
+      # Default: localhost only (inject cookies via SSH on the router,
+      # or an SSH tunnel). To reach it from the LAN instead, set
+      # SABR_BIND to the router's LAN IP, e.g. SABR_BIND=10.0.1.1 --
+      # only do that with a strong SABR_API_KEY set.
+      - "${SABR_BIND:-127.0.0.1}:18765:18765"
     volumes:
+      # session.cookies (0600), decoder cache and downloads live here.
       - ./data:/data
+    shm_size: "256mb"
