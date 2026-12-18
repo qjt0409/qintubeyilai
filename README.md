@@ -175,7 +175,8 @@ base.js 24h 落盘缓存、signatureTimestamp 提取；EJS solver
 
 ## 接口一览
 
-完整契约见 [openapi.yaml](openapi.yaml)。设置 `SABR_API_KEY` 后，
+详细接口文档（字段/错误码/接入流程/Android 要点）见
+[docs/API.md](docs/API.md)，机器可读契约见 [openapi.yaml](openapi.yaml)。设置 `SABR_API_KEY` 后，
 `/api/v1/*` 需要 `Authorization: Bearer <key>` 或 `X-Api-Key: <key>`；
 `/healthz` 不需要。错误统一为
 `{"error":{"code":"...","message":"..."}}`，code 是稳定的机器可读值。
